@@ -2,13 +2,13 @@
 # ==============================================================================
 # Script d'installation automatisé et résilient d'AwesomeWM v2.0 sur Debian 12/13
 # Modes : interactif (Whiptail), one-liner, --auto, --dry-run, --update
+# Jauge de progression : descripteur de fichier dédié (FD 3) sans buffering
 # ==============================================================================
 
 set -u
 
 REPO_URL="https://github.com/valentinprades/debian-awesome-setup.git"
 LOG_FILE="/var/log/awesome-install.log"
-STATUS_FILE="/tmp/awesome-install-status"
 AUTO_MODE=false
 DRY_RUN=false
 UPDATE_ONLY=false
@@ -78,8 +78,7 @@ if [ "$UPDATE_ONLY" == true ]; then
     cp -rf "$SCRIPT_DIR/"* "$TARGET_HOME/.local/share/debian-awesome-setup/"
     cp -f "$SCRIPT_DIR/bin/"* "$TARGET_HOME/.local/bin/"
     chmod +x "$TARGET_HOME/.local/bin/"*
-    if whiptail --title "Mise à jour des configurations" --yesno "Voulez-vous aussi remplacer ~/.config/awesome par les nouveaux fichiers (rc.lua, theme.lua, autostart.sh) ?
-(Une sauvegarde automatique sera créée)." 10 68 </dev/tty; then
+    if whiptail --title "Mise à jour des configurations" --yesno "Voulez-vous aussi remplacer ~/.config/awesome par les nouveaux fichiers (rc.lua, theme.lua, autostart.sh) ?\n(Une sauvegarde automatique sera créée)." 10 68 </dev/tty; then
         cp -r "$TARGET_HOME/.config/awesome" "$TARGET_HOME/.config/awesome.backup-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
         mkdir -p "$TARGET_HOME/.config/awesome"
         cp -f "$SCRIPT_DIR/configs/awesome/"* "$TARGET_HOME/.config/awesome/"
@@ -90,64 +89,75 @@ if [ "$UPDATE_ONLY" == true ]; then
     exit 0
 fi
 
-# Gestion de la barre de progression temps réel (whiptail --gauge)
-GAUGE_PID=""
+# ==============================================================================
+# Gestion de la barre de progression via descripteur de fichier dédié (FD 3)
+# Évite tout blocage de buffer ou perte de /dev/tty dans whiptail --gauge
+# ==============================================================================
+GAUGE_ACTIVE=false
 CURRENT_PCT=0
 CURRENT_STEP="Initialisation..."
+
+start_gauge() {
+    [ "$AUTO_MODE" == true ] || [ "$DRY_RUN" == true ] && return
+    if [ "$GAUGE_ACTIVE" == false ]; then
+        clear
+        exec 3> >(whiptail --title "Installation d'AwesomeWM v2.0 sur Debian" --gauge "Préparation de l'environnement..." 10 76 0 </dev/tty)
+        GAUGE_ACTIVE=true
+    fi
+}
+
+stop_gauge() {
+    if [ "$GAUGE_ACTIVE" == true ]; then
+        exec 3>&- 2>/dev/null || true
+        sleep 0.2
+        GAUGE_ACTIVE=false
+    fi
+}
 
 set_progress() {
     CURRENT_PCT="$1"
     CURRENT_STEP="$2"
-    echo "${CURRENT_PCT}|${CURRENT_STEP}" > "$STATUS_FILE"
-    log ">>> [${CURRENT_PCT}%] ${CURRENT_STEP}"
+    local sub_info="${3:-}"
+    log ">>> [${CURRENT_PCT}%] ${CURRENT_STEP} ${sub_info}"
     if [ "$AUTO_MODE" == true ] || [ "$DRY_RUN" == true ]; then
-        echo ">>> [${CURRENT_PCT}%] ${CURRENT_STEP}"
+        echo ">>> [${CURRENT_PCT}%] ${CURRENT_STEP} ${sub_info}"
+        return
     fi
-}
-
-start_gauge() {
-    [ "$AUTO_MODE" == true ] || [ "$DRY_RUN" == true ] && return
-    clear
-    echo "0|Démarrage de l'installation..." > "$STATUS_FILE"
-    (
-        while [ -f "$STATUS_FILE" ]; do
-            IFS='|' read -r pct step < "$STATUS_FILE" 2>/dev/null || true
-            pct="${pct:-0}"
-            step="${step:-Installation en cours...}"
-            last_detail=$(grep -E '^(Réception de|Dépaquetage de|Paramétrage de|Traitement des)' "$LOG_FILE" 2>/dev/null | tail -n 1 | cut -c 1-68)
-            echo "XXX"
-            echo "$pct"
-            echo "$step"
-            if [ -n "$last_detail" ]; then
-                echo ""
-                echo "Activité : $last_detail"
-            fi
-            echo "XXX"
-            sleep 0.5
-        done
-    ) | whiptail --title "Installation d'AwesomeWM v2.0 sur Debian" --gauge "Préparation de l'environnement..." 10 76 0 </dev/tty &
-    GAUGE_PID=$!
-}
-
-stop_gauge() {
-    rm -f "$STATUS_FILE"
-    if [ -n "$GAUGE_PID" ] && kill -0 "$GAUGE_PID" 2>/dev/null; then
-        kill "$GAUGE_PID" 2>/dev/null || true
-        wait "$GAUGE_PID" 2>/dev/null || true
+    if [ "$GAUGE_ACTIVE" == true ]; then
+        if [ -n "$sub_info" ]; then
+            printf "XXX\n%s\n%s\n\nPaquet / Action : %s\nXXX\n" "$CURRENT_PCT" "$CURRENT_STEP" "$sub_info" >&3 2>/dev/null || true
+        else
+            printf "XXX\n%s\n%s\nXXX\n" "$CURRENT_PCT" "$CURRENT_STEP" >&3 2>/dev/null || true
+        fi
     fi
-    GAUGE_PID=""
 }
 
 trap stop_gauge EXIT
 
+# Exécution APT avec mise à jour fluide de la jauge (un paquet à la fois ou par petit groupe)
 safe_apt_install() {
     local desc="$1"
     shift
     local pkgs=("$@")
     [ "$DRY_RUN" == true ] && { log "[DRY-RUN] apt-get install -y ${pkgs[*]}"; return 0; }
     log "Installation APT ($desc) : ${pkgs[*]}"
+
     while true; do
-        if apt-get install -y "${pkgs[@]}" >>"$LOG_FILE" 2>&1; then
+        set_progress "$CURRENT_PCT" "$CURRENT_STEP" "$desc (${pkgs[*]})"
+        apt-get install -y "${pkgs[@]}" >>"$LOG_FILE" 2>&1 &
+        local apt_pid=$!
+
+        # Rafraîchit le nom du paquet en cours depuis le log APT sans bloquer FD 3
+        while kill -0 "$apt_pid" 2>/dev/null; do
+            if [ "$GAUGE_ACTIVE" == true ]; then
+                local last_line
+                last_line=$(grep -E '^(Réception de|Dépaquetage de|Paramétrage de)' "$LOG_FILE" 2>/dev/null | tail -n 1 | cut -c 1-58)
+                [ -n "$last_line" ] && set_progress "$CURRENT_PCT" "$CURRENT_STEP" "$last_line"
+            fi
+            sleep 0.8
+        done
+
+        if wait "$apt_pid"; then
             return 0
         else
             log "[ATTENTION] Échec APT pour : ${pkgs[*]}"
@@ -156,7 +166,7 @@ safe_apt_install() {
             if whiptail --title "Erreur d'installation" \
                 --yesno "L'installation de '$desc' (${pkgs[*]}) a échoué.\nVoulez-vous RÉESSAYER ? (Non = Ignorer et continuer)" 10 65 </dev/tty; then
                 start_gauge
-                set_progress "$CURRENT_PCT" "$CURRENT_STEP"
+                set_progress "$CURRENT_PCT" "$CURRENT_STEP" "Mise à jour des dépôts APT..."
                 apt-get update >>"$LOG_FILE" 2>&1
             else
                 log "Étape ignorée par l'utilisateur : $desc"
@@ -175,6 +185,7 @@ install_first_available() {
     for pkg in "$@"; do
         if apt-cache show "$pkg" >/dev/null 2>&1; then
             log "Sélection du paquet disponible pour $desc : $pkg"
+            set_progress "$CURRENT_PCT" "$CURRENT_STEP" "$desc ($pkg)"
             apt-get install -y "$pkg" >>"$LOG_FILE" 2>&1 && return 0
         fi
     done
@@ -255,8 +266,10 @@ fi
 
 # 7. Installation du socle AwesomeWM + Xorg + LightDM
 set_progress 15 "[2/7] Installation de Xorg, AwesomeWM, LightDM, Alacritty et Rofi..."
-safe_apt_install "Socle graphique AwesomeWM" \
-    xorg awesome awesome-extra lightdm lightdm-gtk-greeter \
+safe_apt_install "Serveur graphique Xorg" xorg
+set_progress 24 "[2/7] Installation d'AwesomeWM, LightDM, Alacritty et Rofi..."
+safe_apt_install "Environnement AwesomeWM & Outils" \
+    awesome awesome-extra lightdm lightdm-gtk-greeter \
     rofi alacritty feh xclip numlockx unzip xz-utils fontconfig
 
 # 8. Outils invité VMware / VirtualBox / KVM + Luminosité si portable
@@ -273,13 +286,14 @@ if [ "$HAS_BATTERY" == true ]; then
 fi
 
 # 9. Modules fonctionnels
-set_progress 48 "[4/7] Installation des modules bureau, audio, réseau et outils..."
+set_progress 46 "[4/7] Installation des modules audio et réseau..."
 
 if [[ "$MODULES" == *"AUDIO_NET"* ]]; then
     safe_apt_install "Audio PipeWire & Applet Volume" pipewire-audio pavucontrol volumeicon-alsa alsa-utils
     safe_apt_install "NetworkManager & Applet Réseau" network-manager network-manager-gnome
 fi
 
+set_progress 55 "[4/7] Installation des utilitaires de bureau..."
 if [[ "$MODULES" == *"DESKTOP_UTILS"* ]]; then
     safe_apt_install "Explorateur Thunar, Archives & Écrans" \
         thunar thunar-archive-plugin gvfs gvfs-backends file-roller arandr
@@ -289,6 +303,7 @@ if [[ "$MODULES" == *"DESKTOP_UTILS"* ]]; then
     install_first_available "Gestionnaire de presse-papiers" parcellite xfce4-clipman copyq
 fi
 
+set_progress 62 "[4/7] Installation de Picom, thèmes sombres et outils CLI..."
 if [[ "$MODULES" == *"VISUAL_ERGONOMICS"* ]]; then
     safe_apt_install "Compositor Picom, Thèmes sombres & Polices" \
         picom papirus-icon-theme gnome-themes-extra fonts-jetbrains-mono fonts-font-awesome
@@ -297,24 +312,28 @@ if [[ "$MODULES" == *"VISUAL_ERGONOMICS"* ]]; then
 fi
 
 if [[ "$MODULES" == *"ADMIN_TOOLS"* ]]; then
+    set_progress 67 "[4/7] Installation de la boîte à outils Admin & Réseau..."
     safe_apt_install "Boîte à outils Admin & Réseau" \
         btop htop net-tools dnsutils nmap tcpdump iperf3 p7zip-full ntfs-3g zathura viewnior
 fi
 
 if [[ "$MODULES" == *"APP_STORE"* ]]; then
+    set_progress 70 "[4/7] Installation de GNOME Software & Flatpak..."
     if safe_apt_install "GNOME Software & Flatpak" --no-install-recommends gnome-software gnome-software-plugin-flatpak flatpak; then
         [ "$DRY_RUN" == false ] && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG_FILE" 2>&1 || true
     fi
 fi
 
 # 10. Installation résiliente des navigateurs Web
-set_progress 72 "[5/7] Installation du ou des navigateurs Web sélectionnés..."
+set_progress 74 "[5/7] Installation du ou des navigateurs Web sélectionnés..."
 
 install_chrome_resilient() {
     [ "$DRY_RUN" == true ] && return 0
     local url="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
     local deb="/tmp/google-chrome-stable.deb"
+    set_progress 76 "[5/7] Téléchargement de Google Chrome..."
     if curl -fsSLI "$url" >/dev/null 2>&1 && curl -fsSL "$url" -o "$deb" >>"$LOG_FILE" 2>&1; then
+        set_progress 80 "[5/7] Installation du paquet Google Chrome..."
         if apt-get install -y "$deb" >>"$LOG_FILE" 2>&1; then
             rm -f "$deb"
             return 0
@@ -337,6 +356,7 @@ install_brave_resilient() {
     [ "$DRY_RUN" == true ] && return 0
     local key_url="https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg"
     local keyring="/usr/share/keyrings/brave-browser-archive-keyring.gpg"
+    set_progress 76 "[5/7] Ajout du dépôt Brave Browser..."
     if curl -fsSL "$key_url" -o "$keyring" >>"$LOG_FILE" 2>&1; then
         echo "deb [signed-by=${keyring}] https://brave-browser-apt-release.s3.brave.com/ stable main" > /etc/apt/sources.list.d/brave-browser-release.list
         if apt-get update >>"$LOG_FILE" 2>&1 && apt-get install -y brave-browser >>"$LOG_FILE" 2>&1; then
@@ -362,7 +382,7 @@ install_brave_resilient() {
 [[ "$BROWSERS" == *"BRAVE"* ]]    && install_brave_resilient
 
 # 11. Déploiement des dotfiles, polices et habillage LightDM
-set_progress 85 "[6/7] Déploiement des configurations, police ($FONT_CHOICE) et scripts..."
+set_progress 86 "[6/7] Téléchargement de la police ($FONT_CHOICE) et déploiement des configurations..."
 
 if [ "$DRY_RUN" == false ]; then
     FONTS_DEST="$TARGET_HOME/.local/share/fonts/$FONT_CHOICE"
@@ -384,6 +404,8 @@ if [ "$DRY_RUN" == false ]; then
     else
         FONT_FAMILY="JetBrains Mono"
     fi
+
+    set_progress 91 "[6/7] Copie des fichiers de configuration et habillage LightDM..."
 
     if [ -d "$TARGET_HOME/.config/awesome" ]; then
         cp -r "$TARGET_HOME/.config/awesome" "$TARGET_HOME/.config/awesome.backup-$(date +%Y%m%d-%H%M%S)"
@@ -474,7 +496,7 @@ EOF
 fi
 
 # 12. Optimisation GRUB, bascule NetworkManager et nettoyage cache APT
-set_progress 95 "[7/7] Finalisation système (GRUB, NetworkManager & nettoyage)..."
+set_progress 96 "[7/7] Finalisation système (GRUB, NetworkManager & nettoyage)..."
 
 if [ "$DRY_RUN" == false ]; then
     if [[ "$MODULES" == *"GRUB_FAST"* ]] && [ -f /etc/default/grub ]; then
@@ -500,7 +522,7 @@ if [ "$DRY_RUN" == false ]; then
 fi
 
 set_progress 100 "Installation terminée !"
-sleep 0.8
+sleep 0.6
 stop_gauge
 log "=== Installation v2.0 terminée avec succès ==="
 
