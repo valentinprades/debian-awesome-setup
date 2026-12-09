@@ -1,0 +1,39 @@
+# Configuration Alacritty - debian-awesome-setup
+
+[window]
+padding = { x = 10, y = 10 }
+opacity = 0.94
+decorations = "full"
+
+[font]
+normal = { family = "JetBrainsMono Nerd Font", style = "Regular" }
+bold = { family = "JetBrainsMono Nerd Font", style = "Bold" }
+italic = { family = "JetBrainsMono Nerd Font", style = "Italic" }
+size = 11.5
+
+[colors.primary]
+background = "#141821"
+foreground = "#e2e8f0"
+
+[colors.normal]
+black   = "#1e293b"
+red     = "#f87171"
+green   = "#4ade80"
+yellow  = "#facc15"
+blue    = "#60a5fa"
+magenta = "#c084fc"
+cyan    = "#22d3ee"
+white   = "#cbd5e1"
+
+[colors.bright]
+black   = "#475569"
+red     = "#fca5a5"
+green   = "#86efac"
+yellow  = "#fde047"
+blue    = "#93c5fd"
+magenta = "#d8b4fe"
+cyan    = "#67e8f9"
+white   = "#f8fafc"
+
+[cursor]
+style = { shape = "Block", blinking = "On" }

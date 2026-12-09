@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Menu d'alimentation Rofi (Win + X)
+
+options="🔒 Verrouiller l'écran\n🚪 Déconnexion (AwesomeWM)\n🔄 Redémarrer la machine\n⏻ Éteindre la machine"
+
+chosen="$(echo -e "$options" | rofi -dmenu -i -p "Session" -theme-str 'window {width: 360px;} listview {lines: 4;}')"
+
+case "$chosen" in
+    *"Verrouiller"*)
+        i3lock -c 141821
+        ;;
+    *"Déconnexion"*)
+        awesome-client 'awesome.quit()'
+        ;;
+    *"Redémarrer"*)
+        systemctl reboot
+        ;;
+    *"Éteindre"*)
+        systemctl poweroff
+        ;;
+esac

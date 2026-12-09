@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Aide-mémoire des raccourcis personnalisés (Win + F1)
+
+shortcuts=(
+    "Win + Entrée       │ Ouvrir un terminal (Alacritty)"
+    "Win + R            │ Lanceur d'applications (Rofi)"
+    "Win + E            │ Explorateur de fichiers (Thunar)"
+    "Win + B            │ Navigateur Web par défaut"
+    "Win + X            │ Menu d'alimentation (Verrouiller / Éteindre)"
+    "Win + Shift + L    │ Verrouiller immédiatement l'écran"
+    "Impr. Écran        │ Capture d'écran interactive (Flameshot)"
+    "Win + F1           │ Afficher cet aide-mémoire"
+    "Win + S            │ Tous les raccourcis natifs AwesomeWM"
+    "───────────────────┼───────────────────────────────────────────"
+    "Win + 1..9         │ Changer d'espace de travail (Bureaux 1 à 9)"
+    "Win + Shift + 1..9 │ Déplacer la fenêtre vers le bureau 1..9"
+    "Win + Gauche/Droite│ Bureau précédent / suivant"
+    "Win + Shift + C    │ Fermer la fenêtre active"
+    "Win + F            │ Basculer en mode plein écran"
+    "Win + Espace       │ Changer le mode de disposition (Tiling/Float)"
+    "Win + H / L        │ Réduire / Agrandir la colonne principale"
+    "Win + T            │ Afficher / Masquer la barre de titre fenêtre"
+    "Win + Ctrl + R     │ Recharger la configuration AwesomeWM"
+    "───────────────────┼───────────────────────────────────────────"
+    "awesome-tune       │ Ouvrir le panneau de réglages (Polices, DPI...)"
+)
+
+printf "%s\n" "${shortcuts[@]}" | rofi -dmenu -i -p "Raccourcis Clavier" \
+    -theme-str 'window {width: 720px;} listview {lines: 18;}' >/dev/null

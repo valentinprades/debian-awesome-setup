@@ -1,0 +1,76 @@
+/* Thème sombre moderne Rofi - debian-awesome-setup */
+
+configuration {
+    modi: "drun,run,window";
+    font: "JetBrainsMono Nerd Font 11";
+    show-icons: true;
+    icon-theme: "Papirus-Dark";
+    display-drun: "Applications";
+    display-run: "Commande";
+    display-window: "Fenêtres";
+    drun-display-format: "{name}";
+}
+
+* {
+    bg-col:  #141821;
+    bg-col-light: #1f2636;
+    border-col: #5294e2;
+    selected-col: #28334a;
+    fg-col: #e2e8f0;
+    fg-col2: #60a5fa;
+    grey: #64748b;
+
+    width: 620;
+    background-color: @bg-col;
+    text-color: @fg-col;
+}
+
+window {
+    border: 2px;
+    border-color: @border-col;
+    border-radius: 8px;
+    padding: 16px;
+}
+
+mainbox {
+    spacing: 12px;
+}
+
+inputbar {
+    children: [prompt, entry];
+    background-color: @bg-col-light;
+    border-radius: 6px;
+    padding: 10px 14px;
+}
+
+prompt {
+    text-color: @fg-col2;
+    margin: 0px 10px 0px 0px;
+}
+
+entry {
+    placeholder: "Rechercher une application...";
+    placeholder-color: @grey;
+}
+
+listview {
+    lines: 8;
+    columns: 1;
+    fixed-height: true;
+    spacing: 6px;
+}
+
+element {
+    padding: 8px 12px;
+    border-radius: 6px;
+}
+
+element-icon {
+    size: 22px;
+    margin: 0px 10px 0px 0px;
+}
+
+element selected {
+    background-color: @selected-col;
+    text-color: #ffffff;
+}
