@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Panneau de post-configuration TUI (Whiptail) pour debian-awesome-setup
+# Panneau de post-configuration TUI v2.0 (Whiptail) pour debian-awesome-setup
 
 REPO_DIR="$HOME/.local/share/debian-awesome-setup"
 FONTS_DIR="$HOME/.local/share/fonts"
@@ -7,10 +7,12 @@ AWESOME_DIR="$HOME/.config/awesome"
 ALACRITTY_CONF="$HOME/.config/alacritty/alacritty.toml"
 ROFI_CONF="$HOME/.config/rofi/config.rasi"
 GTK_CONF="$HOME/.config/gtk-3.0/settings.ini"
+AUTOSTART_SH="$AWESOME_DIR/autostart.sh"
+PROFILE_FILE="$HOME/.config/awesome-tune-profile.conf"
 
 mkdir -p "$FONTS_DIR" "$HOME/Images" "$HOME/awesome-backups"
 
-# Catalogue des Nerd Fonts (Clé|Nom Famille Fontconfig|Archive GitHub|Description)
+# Catalogue des Nerd Fonts
 FONT_CATALOG=(
     "JetBrainsMono|JetBrainsMono Nerd Font|JetBrainsMono.tar.xz|Lisibilité optimale en VM et code (Recommandée)"
     "FiraCode|FiraCode Nerd Font|FiraCode.tar.xz|Moderne avec ligatures de programmation"
@@ -21,6 +23,60 @@ FONT_CATALOG=(
     "UbuntuMono|UbuntuMono Nerd Font|UbuntuMono.tar.xz|Compacte aux courbes douces"
     "Iosevka|Iosevka Nerd Font|Iosevka.tar.xz|Étroite, idéale pour afficher plusieurs colonnes"
 )
+
+# Palettes de couleurs harmonisées (Nom|bg_normal|bg_focus|fg_normal|accent)
+PALETTES=(
+    "SpaceSlate|#141821|#1f2636|#cbd5e1|#5294e2|Bleu nuit spatial sobre (Défaut)"
+    "CatppuccinMocha|#1e1e2e|#313244|#cdd6f4|#89b4fa|Catppuccin Mocha (Doux et contrasté)"
+    "Nord|#2e3440|#3b4252|#d8dee9|#88c0d0|Nord (Tons polaires bleu-gris)"
+    "Dracula|#282a36|#44475a|#f8f8f2|#bd93f9|Dracula (Sombre avec accent violet)"
+    "TokyoNight|#1a1b26|#24283b|#c0caf5|#7aa2f7|Tokyo Night (Bleu profond moderne)"
+    "GruvboxDark|#282828|#3c3836|#ebdbb2|#fabd2f|Gruvbox Dark (Tons chauds rétro)"
+)
+
+apply_palette() {
+    local bg="$1" bg_focus="$2" fg="$3" accent="$4"
+    if [ -f "$AWESOME_DIR/theme.lua" ]; then
+        sed -i "s|^theme.bg_normal.*|theme.bg_normal     = \"${bg}\"|" "$AWESOME_DIR/theme.lua"
+        sed -i "s|^theme.bg_focus.*|theme.bg_focus      = \"${bg_focus}\"|" "$AWESOME_DIR/theme.lua"
+        sed -i "s|^theme.fg_normal.*|theme.fg_normal     = \"${fg}\"|" "$AWESOME_DIR/theme.lua"
+        sed -i "s|^theme.border_focus.*|theme.border_focus  = \"${accent}\"|" "$AWESOME_DIR/theme.lua"
+        sed -i "s|^theme.notification_bg.*|theme.notification_bg           = \"${bg_focus}\"|" "$AWESOME_DIR/theme.lua"
+        sed -i "s|^theme.notification_border_color.*|theme.notification_border_color = \"${accent}\"|" "$AWESOME_DIR/theme.lua"
+    fi
+    if [ -f "$ALACRITTY_CONF" ]; then
+        sed -i "s|^background = .*|background = \"${bg}\"|" "$ALACRITTY_CONF"
+        sed -i "s|^foreground = .*|foreground = \"${fg}\"|" "$ALACRITTY_CONF"
+    fi
+    if [ -f "$ROFI_CONF" ]; then
+        sed -i "s|bg-col:.*;|bg-col:  ${bg};|" "$ROFI_CONF"
+        sed -i "s|bg-col-light:.*;|bg-col-light: ${bg_focus};|" "$ROFI_CONF"
+        sed -i "s|border-col:.*;|border-col: ${accent};|" "$ROFI_CONF"
+        sed -i "s|selected-col:.*;|selected-col: ${bg_focus};|" "$ROFI_CONF"
+        sed -i "s|fg-col:.*;|fg-col: ${fg};|" "$ROFI_CONF"
+        sed -i "s|fg-col2:.*;|fg-col2: ${accent};|" "$ROFI_CONF"
+    fi
+    awesome-client 'awesome.restart()' >/dev/null 2>&1 || true
+}
+
+menu_themes() {
+    local options=()
+    for p in "${PALETTES[@]}"; do
+        IFS='|' read -r name bg bg_f fg acc desc <<< "$p"
+        options+=("$name" "$desc")
+    done
+
+    T_CHOICE=$(whiptail --title "Sélecteur de Thèmes & Palettes"         --menu "Applique la palette simultanément à AwesomeWM, Alacritty et Rofi :" 17 76 6         "${options[@]}" 3>&1 1>&2 2>&3) || return
+
+    for p in "${PALETTES[@]}"; do
+        IFS='|' read -r name bg bg_f fg acc desc <<< "$p"
+        if [ "$name" == "$T_CHOICE" ]; then
+            apply_palette "$bg" "$bg_f" "$fg" "$acc"
+            whiptail --title "Thème appliqué" --msgbox "La palette '$name' est maintenant active sur tout l'environnement." 8 64
+            break
+        fi
+    done
+}
 
 apply_font_to_configs() {
     local family="$1"
@@ -42,9 +98,7 @@ menu_fonts() {
         options+=("$key" "$status $desc")
     done
 
-    CHOICE=$(whiptail --title "Gestionnaire de Polices (Nerd Fonts)" \
-        --menu "Sélectionnez une police (téléchargement automatique depuis GitHub si absente) :" 20 78 10 \
-        "${options[@]}" 3>&1 1>&2 2>&3) || return
+    CHOICE=$(whiptail --title "Gestionnaire de Polices (Nerd Fonts)"         --menu "Sélectionnez une police (téléchargement automatique depuis GitHub si absente) :" 20 78 10         "${options[@]}" 3>&1 1>&2 2>&3) || return
 
     for entry in "${FONT_CATALOG[@]}"; do
         IFS='|' read -r key family archive desc <<< "$entry"
@@ -69,7 +123,8 @@ menu_fonts() {
                 ) | whiptail --title "Installation de $key" --gauge "Préparation..." 8 65 0
 
                 if [ $? -ne 0 ]; then
-                    whiptail --title "Erreur réseau" --msgbox "Impossible de télécharger $key depuis GitHub.\nVérifiez votre connexion Internet." 9 60
+                    whiptail --title "Erreur réseau" --msgbox "Impossible de télécharger $key depuis GitHub.
+Vérifiez votre connexion Internet." 9 60
                     return
                 fi
             fi
@@ -82,12 +137,7 @@ menu_fonts() {
 }
 
 menu_dpi() {
-    DPI_CHOICE=$(whiptail --title "Mise à l'échelle (DPI X11)" \
-        --radiolist "Choisissez le facteur d'échelle d'affichage :" 15 68 4 \
-        "96"  "Standard 100% (Écran 1080p natif)" OFF \
-        "115" "Confort 120% (Légèrement agrandi)" OFF \
-        "135" "VM Haute Résolution 140% (Recommandé en VM)" ON \
-        "160" "Écran 4K / HiDPI 165%" OFF 3>&1 1>&2 2>&3) || return
+    DPI_CHOICE=$(whiptail --title "Mise à l'échelle (DPI X11)"         --radiolist "Choisissez le facteur d'échelle d'affichage :" 15 68 4         "96"  "Standard 100% (Écran 1080p natif)" OFF         "115" "Confort 120% (Légèrement agrandi)" OFF         "135" "VM Haute Résolution 140% (Recommandé en VM)" ON         "160" "Écran 4K / HiDPI 165%" OFF 3>&1 1>&2 2>&3) || return
 
     echo "Xft.dpi: $DPI_CHOICE" > "$HOME/.Xresources"
     xrdb -merge "$HOME/.Xresources"
@@ -104,101 +154,152 @@ menu_wallpaper() {
     shopt -u nullglob
 
     if [ ${#files[@]} -eq 0 ]; then
-        whiptail --title "Aucun fond d'écran" --msgbox "Aucune image trouvée dans ~/Images/.\nPlacez des fichiers .jpg ou .png dans ~/Images puis relancez." 9 62
+        whiptail --title "Aucun fond d'écran" --msgbox "Aucune image trouvée dans ~/Images/.
+Placez des fichiers .jpg ou .png dans ~/Images puis relancez." 9 62
         return
     fi
 
-    WP_CHOICE=$(whiptail --title "Sélection du fond d'écran" \
-        --menu "Choisissez l'image à appliquer en arrière-plan :" 18 72 8 \
-        "${files[@]}" 3>&1 1>&2 2>&3) || return
+    WP_CHOICE=$(whiptail --title "Sélection du fond d'écran"         --menu "Choisissez l'image à appliquer en arrière-plan :" 18 72 8         "${files[@]}" 3>&1 1>&2 2>&3) || return
 
     feh --bg-fill "$WP_CHOICE"
     whiptail --title "Fond d'écran appliqué" --msgbox "Nouveau fond d'écran actif et sauvegardé dans ~/.fehbg." 8 60
 }
 
 menu_visual() {
-    VIS_CHOICE=$(whiptail --title "Réglages visuels et ergonomie" \
-        --menu "Choisissez un paramètre à modifier :" 17 70 7 \
-        "1" "Espacement entre fenêtres (Gaps : 0px / 4px / 10px)" \
-        "2" "Barres de titre des fenêtres (Afficher / Masquer)" \
-        "3" "Transparence terminal Alacritty (Activer / Désactiver)" \
-        "4" "Thème GTK (Mode Sombre / Mode Clair)" \
-        "5" "Disposition clavier (FR AZERTY / CH Romand / US QWERTY)" 3>&1 1>&2 2>&3) || return
+    VIS_CHOICE=$(whiptail --title "Réglages visuels et ergonomie"         --menu "Choisissez un paramètre à modifier :" 18 74 7         "1" "Espacement entre fenêtres (Gaps : 0px / 4px / 10px)"         "2" "Barres de titre des fenêtres (Afficher / Masquer)"         "3" "Assignation auto des bureaux (Navigateur -> 2, Thunar -> 3)"         "4" "Transparence terminal Alacritty (Activer / Désactiver)"         "5" "Thème GTK (Mode Sombre / Mode Clair)"         "6" "Disposition clavier (FR AZERTY / CH Romand / US QWERTY)" 3>&1 1>&2 2>&3) || return
 
     case "$VIS_CHOICE" in
         "1")
-            GAP=$(whiptail --radiolist "Espacement (useless_gap) :" 13 55 3 \
-                "0" "Aucun espace (0px - collage strict)" OFF \
-                "4" "Sobre (4px - recommandé)" ON \
-                "10" "Aéré (10px)" OFF 3>&1 1>&2 2>&3) || return
+            GAP=$(whiptail --radiolist "Espacement (useless_gap) :" 13 55 3                 "0" "Aucun espace (0px - collage strict)" OFF                 "4" "Sobre (4px - recommandé)" ON                 "10" "Aéré (10px)" OFF 3>&1 1>&2 2>&3) || return
             sed -i "s|^theme.useless_gap.*|theme.useless_gap   = dpi(${GAP})|" "$AWESOME_DIR/theme.lua"
             awesome-client 'awesome.restart()' >/dev/null 2>&1 || true
             ;;
         "2")
-            TB=$(whiptail --radiolist "Barres de titre au-dessus des fenêtres :" 12 58 2 \
-                "false" "Masquées (Gain de place maximal)" ON \
-                "true"  "Affichées (Boutons fermer/maximiser)" OFF 3>&1 1>&2 2>&3) || return
+            TB=$(whiptail --radiolist "Barres de titre au-dessus des fenêtres :" 12 58 2                 "false" "Masquées (Gain de place maximal)" ON                 "true"  "Affichées (Boutons fermer/maximiser)" OFF 3>&1 1>&2 2>&3) || return
             sed -i "s|^local show_titlebars = .*|local show_titlebars = ${TB}|" "$AWESOME_DIR/rc.lua"
             awesome-client 'awesome.restart()' >/dev/null 2>&1 || true
             ;;
         "3")
-            OP=$(whiptail --radiolist "Opacité d'Alacritty :" 12 55 2 \
-                "0.94" "Légère transparence (0.94)" ON \
-                "1.0"  "Opaque (1.0)" OFF 3>&1 1>&2 2>&3) || return
-            sed -i "s|^opacity = .*|opacity = ${OP}|" "$ALACRITTY_CONF"
+            TAG_RULE=$(whiptail --radiolist "Assignation automatique des applications aux bureaux :" 13 68 2                 "true"  "Activée (Navigateur -> Bureau 2, Thunar -> Bureau 3)" ON                 "false" "Désactivée (Ouvrir sur le bureau actif)" OFF 3>&1 1>&2 2>&3) || return
+            sed -i "s|^local assign_apps_to_tags = .*|local assign_apps_to_tags = ${TAG_RULE}|" "$AWESOME_DIR/rc.lua"
+            awesome-client 'awesome.restart()' >/dev/null 2>&1 || true
             ;;
         "4")
-            GTK_MODE=$(whiptail --radiolist "Thème des fenêtres (Thunar, etc.) :" 12 58 2 \
-                "dark"  "Mode Sombre (Adwaita-dark)" ON \
-                "light" "Mode Clair (Adwaita)" OFF 3>&1 1>&2 2>&3) || return
+            OP=$(whiptail --radiolist "Opacité d'Alacritty :" 12 55 2                 "0.94" "Légère transparence (0.94)" ON                 "1.0"  "Opaque (1.0)" OFF 3>&1 1>&2 2>&3) || return
+            sed -i "s|^opacity = .*|opacity = ${OP}|" "$ALACRITTY_CONF"
+            ;;
+        "5")
+            GTK_MODE=$(whiptail --radiolist "Thème des fenêtres (Thunar, etc.) :" 12 58 2                 "dark"  "Mode Sombre (Adwaita-dark)" ON                 "light" "Mode Clair (Adwaita)" OFF 3>&1 1>&2 2>&3) || return
             mkdir -p "$(dirname "$GTK_CONF")"
             if [ "$GTK_MODE" == "dark" ]; then
-                printf "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-application-prefer-dark-theme=1\n" > "$GTK_CONF"
+                printf "[Settings]
+gtk-theme-name=Adwaita-dark
+gtk-application-prefer-dark-theme=1
+" > "$GTK_CONF"
             else
-                printf "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=0\n" > "$GTK_CONF"
+                printf "[Settings]
+gtk-theme-name=Adwaita
+gtk-application-prefer-dark-theme=0
+" > "$GTK_CONF"
             fi
             thunar -q >/dev/null 2>&1 || true
             ;;
-        "5")
-            KB=$(whiptail --radiolist "Disposition du clavier X11 :" 13 55 3 \
-                "fr" "Français (AZERTY)" ON \
-                "ch" "Suisse Romand (QWERTZ)" OFF \
-                "us" "Anglais US (QWERTY)" OFF 3>&1 1>&2 2>&3) || return
+        "6")
+            KB=$(whiptail --radiolist "Disposition du clavier X11 :" 13 55 3                 "fr" "Français (AZERTY)" ON                 "ch" "Suisse Romand (QWERTZ)" OFF                 "us" "Anglais US (QWERTY)" OFF 3>&1 1>&2 2>&3) || return
             setxkbmap "$KB"
-            whiptail --msgbox "Disposition X11 basculée sur '$KB' pour la session.\nPour la rendre permanente : sudo localectl set-x11-keymap $KB" 9 64
+            whiptail --msgbox "Disposition X11 basculée sur '$KB' pour la session.
+Pour la rendre permanente : sudo localectl set-x11-keymap $KB" 9 64
             ;;
     esac
 }
 
+menu_autostart() {
+    [ ! -f "$AUTOSTART_SH" ] && return
+    grep -q "ENABLE_PICOM=true" "$AUTOSTART_SH" && S_PICOM="ON" || S_PICOM="OFF"
+    grep -q "ENABLE_NM_APPLET=true" "$AUTOSTART_SH" && S_NM="ON" || S_NM="OFF"
+    grep -q "ENABLE_VOLUMEICON=true" "$AUTOSTART_SH" && S_VOL="ON" || S_VOL="OFF"
+    grep -q "ENABLE_CLIPBOARD=true" "$AUTOSTART_SH" && S_CLIP="ON" || S_CLIP="OFF"
+
+    SERVICES=$(whiptail --title "Gestionnaire de démarrage (Autostart)"         --checklist "Activez ou désactivez les services lancés avec AwesomeWM :" 15 72 4         "PICOM"     "Compositor Picom (Ombres et transparence)" "$S_PICOM"         "NM"        "Icône réseau (nm-applet)" "$S_NM"         "VOLUME"    "Icône de volume sonore (volumeicon)" "$S_VOL"         "CLIPBOARD" "Gestionnaire de presse-papiers persistant" "$S_CLIP"         3>&1 1>&2 2>&3) || return
+
+    [[ "$SERVICES" == *"PICOM"* ]] && V_PICOM="true" || V_PICOM="false"
+    [[ "$SERVICES" == *"NM"* ]] && V_NM="true" || V_NM="false"
+    [[ "$SERVICES" == *"VOLUME"* ]] && V_VOL="true" || V_VOL="false"
+    [[ "$SERVICES" == *"CLIPBOARD"* ]] && V_CLIP="true" || V_CLIP="false"
+
+    sed -i "s|^ENABLE_PICOM=.*|ENABLE_PICOM=$V_PICOM|" "$AUTOSTART_SH"
+    sed -i "s|^ENABLE_NM_APPLET=.*|ENABLE_NM_APPLET=$V_NM|" "$AUTOSTART_SH"
+    sed -i "s|^ENABLE_VOLUMEICON=.*|ENABLE_VOLUMEICON=$V_VOL|" "$AUTOSTART_SH"
+    sed -i "s|^ENABLE_CLIPBOARD=.*|ENABLE_CLIPBOARD=$V_CLIP|" "$AUTOSTART_SH"
+
+    [ "$V_PICOM" == "false" ] && pkill -x picom >/dev/null 2>&1 || true
+    "$AUTOSTART_SH" >/dev/null 2>&1 &
+    whiptail --msgbox "Services de démarrage mis à jour." 8 48
+}
+
 menu_maintenance() {
-    MAINT_CHOICE=$(whiptail --title "Maintenance & Sauvegarde" \
-        --menu "Opérations sur la configuration :" 15 68 4 \
-        "1" "Créer une sauvegarde de ~/.config/awesome" \
-        "2" "Restaurer la configuration d'origine du dépôt" \
-        "3" "Mettre à jour les scripts depuis GitHub (git pull)" 3>&1 1>&2 2>&3) || return
+    MAINT_CHOICE=$(whiptail --title "Maintenance, Profils & Sauvegarde"         --menu "Opérations sur la configuration :" 17 72 5         "1" "Créer une sauvegarde complète de ~/.config/awesome"         "2" "Exporter mon profil actuel (DPI, Police, Couleurs) vers un fichier"         "3" "Importer un profil existant (~/.config/awesome-tune-profile.conf)"         "4" "Restaurer la configuration d'origine du dépôt"         "5" "Mettre à jour les scripts depuis GitHub (git pull)" 3>&1 1>&2 2>&3) || return
 
     case "$MAINT_CHOICE" in
         "1")
             DEST="$HOME/awesome-backups/awesome-$(date +%Y%m%d-%H%M%S)"
             cp -r "$AWESOME_DIR" "$DEST"
-            whiptail --msgbox "Sauvegarde créée dans :\n$DEST" 8 60
+            whiptail --msgbox "Sauvegarde créée dans :
+$DEST" 8 60
             ;;
         "2")
-            if whiptail --yesno "Remplacer ~/.config/awesome par les fichiers d'origine ?\n(Une sauvegarde automatique sera créée avant)." 9 62; then
+            CUR_DPI=$(awk '{print $2}' "$HOME/.Xresources" 2>/dev/null || echo "135")
+            CUR_FONT=$(grep '^theme.font' "$AWESOME_DIR/theme.lua" | cut -d'"' -f2 | sed 's/ 10$//')
+            CUR_BG=$(grep '^theme.bg_normal' "$AWESOME_DIR/theme.lua" | cut -d'"' -f2)
+            CUR_BGF=$(grep '^theme.bg_focus' "$AWESOME_DIR/theme.lua" | cut -d'"' -f2)
+            CUR_FG=$(grep '^theme.fg_normal' "$AWESOME_DIR/theme.lua" | cut -d'"' -f2)
+            CUR_ACC=$(grep '^theme.border_focus' "$AWESOME_DIR/theme.lua" | cut -d'"' -f2)
+            cat << EOF > "$PROFILE_FILE"
+PROF_DPI="$CUR_DPI"
+PROF_FONT="$CUR_FONT"
+PROF_BG="$CUR_BG"
+PROF_BGF="$CUR_BGF"
+PROF_FG="$CUR_FG"
+PROF_ACC="$CUR_ACC"
+EOF
+            whiptail --msgbox "Profil exporté dans :
+$PROFILE_FILE
+
+Copiez ce fichier sur une autre VM pour réimporter vos réglages." 10 66
+            ;;
+        "3")
+            if [ -f "$PROFILE_FILE" ]; then
+                # shellcheck disable=SC1090
+                source "$PROFILE_FILE"
+                echo "Xft.dpi: ${PROF_DPI:-135}" > "$HOME/.Xresources"
+                xrdb -merge "$HOME/.Xresources"
+                [ -n "${PROF_FONT:-}" ] && apply_font_to_configs "$PROF_FONT"
+                [ -n "${PROF_BG:-}" ] && apply_palette "$PROF_BG" "$PROF_BGF" "$PROF_FG" "$PROF_ACC"
+                whiptail --msgbox "Profil importé et appliqué avec succès !" 8 52
+            else
+                whiptail --msgbox "Aucun fichier profil trouvé dans :
+$PROFILE_FILE" 9 58
+            fi
+            ;;
+        "4")
+            if whiptail --yesno "Remplacer ~/.config/awesome par les fichiers d'origine ?
+(Une sauvegarde automatique sera créée avant)." 9 62; then
                 cp -r "$AWESOME_DIR" "$HOME/awesome-backups/awesome-pre-restore-$(date +%Y%m%d-%H%M%S)"
                 cp -f "$REPO_DIR/configs/awesome/"* "$AWESOME_DIR/"
+                chmod +x "$AWESOME_DIR/autostart.sh"
                 awesome-client 'awesome.restart()' >/dev/null 2>&1 || true
                 whiptail --msgbox "Configuration d'origine restaurée." 8 50
             fi
             ;;
-        "3")
+        "5")
             if [ -d "$REPO_DIR/.git" ]; then
                 if git -C "$REPO_DIR" pull --ff-only >/tmp/git-update.log 2>&1; then
                     cp -f "$REPO_DIR/bin/"* "$HOME/.local/bin/"
                     chmod +x "$HOME/.local/bin/"*
                     whiptail --msgbox "Scripts mis à jour avec succès depuis GitHub." 8 55
                 else
-                    whiptail --msgbox "Erreur lors de la mise à jour :\n$(cat /tmp/git-update.log)" 11 65
+                    whiptail --msgbox "Erreur lors de la mise à jour :
+$(cat /tmp/git-update.log)" 11 65
                 fi
             else
                 whiptail --msgbox "Dépôt Git local introuvable dans $REPO_DIR." 8 58
@@ -208,21 +309,15 @@ menu_maintenance() {
 }
 
 while true; do
-    MAIN_CHOICE=$(whiptail --title "Panneau de contrôle AwesomeWM (awesome-tune)" \
-        --menu "Choisissez une catégorie de réglage :" 17 70 6 \
-        "1" "Polices Nerd Fonts (Changer ou télécharger depuis GitHub)" \
-        "2" "Mise à l'échelle / DPI (Agrandir ou réduire l'interface)" \
-        "3" "Fond d'écran (Choisir une image dans ~/Images)" \
-        "4" "Apparence & Ergonomie (Gaps, Titres, Opacité, Clavier)" \
-        "5" "Sauvegarde, Restauration & Mise à jour GitHub" \
-        "6" "Quitter" 3>&1 1>&2 2>&3) || exit 0
+    MAIN_CHOICE=$(whiptail --title "Panneau de contrôle AwesomeWM v2.0 (awesome-tune)"         --menu "Choisissez une catégorie de réglage :" 18 74 7         "1" "Thèmes & Palettes de couleurs (Catppuccin, Nord, Dracula, Tokyo...)"         "2" "Polices Nerd Fonts (Changer ou télécharger depuis GitHub)"         "3" "Mise à l'échelle / DPI (Agrandir ou réduire l'interface)"         "4" "Fond d'écran (Choisir une image dans ~/Images)"         "5" "Apparence & Ergonomie (Gaps, Titres, Bureaux auto, Opacité, Clavier)"         "6" "Services au démarrage (Picom, Réseau, Volume, Presse-papiers)"         "7" "Sauvegarde, Export/Import de profil & Mise à jour GitHub" 3>&1 1>&2 2>&3) || exit 0
 
     case "$MAIN_CHOICE" in
-        "1") menu_fonts ;;
-        "2") menu_dpi ;;
-        "3") menu_wallpaper ;;
-        "4") menu_visual ;;
-        "5") menu_maintenance ;;
-        "6") exit 0 ;;
+        "1") menu_themes ;;
+        "2") menu_fonts ;;
+        "3") menu_dpi ;;
+        "4") menu_wallpaper ;;
+        "5") menu_visual ;;
+        "6") menu_autostart ;;
+        "7") menu_maintenance ;;
     esac
 done

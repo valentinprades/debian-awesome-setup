@@ -3,9 +3,11 @@
 
 shortcuts=(
     "Win + Entrée       │ Ouvrir un terminal (Alacritty)"
+    "Win + ²            │ Terminal flottant rapide (Scratchpad)"
     "Win + R            │ Lanceur d'applications (Rofi)"
     "Win + E            │ Explorateur de fichiers (Thunar)"
     "Win + B            │ Navigateur Web par défaut"
+    "Win + P            │ Gestion des écrans (Multi-moniteur)"
     "Win + X            │ Menu d'alimentation (Verrouiller / Éteindre)"
     "Win + Shift + L    │ Verrouiller immédiatement l'écran"
     "Impr. Écran        │ Capture d'écran interactive (Flameshot)"
@@ -14,7 +16,7 @@ shortcuts=(
     "───────────────────┼───────────────────────────────────────────"
     "Win + 1..9         │ Changer d'espace de travail (Bureaux 1 à 9)"
     "Win + Shift + 1..9 │ Déplacer la fenêtre vers le bureau 1..9"
-    "Win + Gauche/Droite│ Bureau précédent / suivant"
+    "Win + Ctrl + J/K   │ Changer le focus entre écrans"
     "Win + Shift + C    │ Fermer la fenêtre active"
     "Win + F            │ Basculer en mode plein écran"
     "Win + Espace       │ Changer le mode de disposition (Tiling/Float)"
@@ -22,8 +24,8 @@ shortcuts=(
     "Win + T            │ Afficher / Masquer la barre de titre fenêtre"
     "Win + Ctrl + R     │ Recharger la configuration AwesomeWM"
     "───────────────────┼───────────────────────────────────────────"
-    "awesome-tune       │ Ouvrir le panneau de réglages (Polices, DPI...)"
+    "awesome-tune       │ Panneau de réglages (Thèmes, Polices, DPI...)"
 )
 
 printf "%s\n" "${shortcuts[@]}" | rofi -dmenu -i -p "Raccourcis Clavier" \
-    -theme-str 'window {width: 720px;} listview {lines: 18;}' >/dev/null
+    -theme-str 'window {width: 740px;} listview {lines: 20;}' >/dev/null

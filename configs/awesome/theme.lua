@@ -11,10 +11,10 @@ local themes_path = gfs.get_themes_dir()
 
 local theme = {}
 
--- Police dynamique (modifiée automatiquement par install.sh et awesome-tune)
+-- Police dynamique (modifiée par install.sh et awesome-tune)
 theme.font          = "JetBrainsMono Nerd Font 10"
 
--- Palette sombre sobre (inspirée Catppuccin Mocha / Nord sombre)
+-- Palette de couleurs (modifiée par le sélecteur de thèmes awesome-tune)
 theme.bg_normal     = "#141821"
 theme.bg_focus      = "#1f2636"
 theme.bg_urgent     = "#d9534f"
@@ -57,9 +57,9 @@ theme.taglist_squares_unsel = theme_assets.taglist_squares_unsel(
 -- Menu clic droit
 theme.menu_submenu_icon = themes_path.."default/submenu.png"
 theme.menu_height = dpi(24)
-theme.menu_width  = dpi(180)
+theme.menu_width  = dpi(195)
 
--- Icônes de disposition (Tiling, Floating, etc.)
+-- Icônes de disposition
 theme.layout_fairh      = themes_path.."default/layouts/fairhw.png"
 theme.layout_fairv      = themes_path.."default/layouts/fairvw.png"
 theme.layout_floating   = themes_path.."default/layouts/floatingw.png"

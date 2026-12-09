@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Sélecteur de disposition multi-moniteur via xrandr + Rofi (Win + P)
+
+mapfile -t OUTPUTS < <(xrandr --query | awk '/ connected/{print $1}')
+
+if [ ${#OUTPUTS[@]} -le 1 ]; then
+    choice=$(echo -e "🔄 Ajuster la résolution automatiquement (xrandr --auto)\n🖥️ Ouvrir l'éditeur graphique (ARandR)" |         rofi -dmenu -i -p "Écrans (${OUTPUTS[0]:-Principal})" -theme-str 'window {width: 520px;} listview {lines: 3;}')
+    case "$choice" in
+        *"Ajuster"*) xrandr --auto && ~/.fehbg ;;
+        *"ARandR"*)  arandr & ;;
+    esac
+    exit 0
+fi
+
+PRIMARY="${OUTPUTS[0]}"
+SECONDARY="${OUTPUTS[1]}"
+
+options="🖥️ Écran principal uniquement ($PRIMARY)\n🖥️ Écran secondaire uniquement ($SECONDARY)\n↔️ Écrans étendus ($SECONDARY à droite de $PRIMARY)\n🪞 Duplication / Miroir\n⚙️ Ouvrir ARandR (Configuration avancée)"
+
+chosen=$(echo -e "$options" | rofi -dmenu -i -p "Multi-Écrans" -theme-str 'window {width: 560px;} listview {lines: 5;}')
+
+case "$chosen" in
+    *"principal uniquement"*)
+        xrandr --output "$PRIMARY" --auto --primary --output "$SECONDARY" --off
+        ;;
+    *"secondaire uniquement"*)
+        xrandr --output "$SECONDARY" --auto --primary --output "$PRIMARY" --off
+        ;;
+    *"étendus"*)
+        xrandr --output "$PRIMARY" --auto --primary --output "$SECONDARY" --auto --right-of "$PRIMARY"
+        ;;
+    *"Duplication"*)
+        xrandr --output "$PRIMARY" --auto --primary --output "$SECONDARY" --auto --same-as "$PRIMARY"
+        ;;
+    *"ARandR"*)
+        arandr &
+        exit 0
+        ;;
+esac
+
+[ -x ~/.fehbg ] && ~/.fehbg
+awesome-client 'awesome.restart()' >/dev/null 2>&1 || true

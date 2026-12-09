@@ -1,19 +1,64 @@
-# 🖥️ debian-awesome-setup
+# 🖥️ debian-awesome-setup (v2.0)
 
-Automatisation complète, modulaire et résiliente pour transformer une installation minimale **Debian (12 Bookworm / 13 Trixie Netinst)** en un environnement de bureau léger basé sur **AwesomeWM**.
+Automatisation complète, modulaire et résiliente pour transformer une installation minimale **Debian (12 Bookworm / 13 Trixie Netinst)** en un environnement de bureau léger, sombre et prêt à l'emploi basé sur **AwesomeWM**.
 
 ---
 
-## ✨ Fonctionnalités principales
+## ✨ Nouveautés & Fonctionnalités principales
 
-* **Installation interactive (`whiptail`) ou silencieuse (`--auto`)** : Choix des modules, du navigateur Web, de la police Nerd Font et du facteur d'échelle DPI avant le lancement.
-* **Résilience & Repli automatique (*Fallback*)** : Vérification des liens HTTP avant téléchargement ; si un dépôt externe (Google Chrome, Brave) est inaccessible, le script propose de basculer sur les paquets natifs Debian (`chromium`, `firefox-esr`) sans interrompre l'installation.
-* **Détection automatique d'hyperviseur (`systemd-detect-virt`)** : Installe automatiquement `open-vm-tools-desktop` (VMware), `virtualbox-guest-x11` (VirtualBox) ou `spice-vdagent` (KVM/Proxmox), et désactive la mise en veille écran X11 (`xset s off -dpms`) en machine virtuelle.
-* **Bascule réseau sécurisée vers `NetworkManager`** : Sauvegarde `/etc/network/interfaces`, active `nm-applet` dans la barre système et préserve la connectivité.
-* **Environnement visuel sombre harmonisé** :
-  * **AwesomeWM** sans barres de titre superflues, bordures actives, espacement (`useless_gap`) de `4px`, moniteur **CPU/RAM** en temps réel et **calendrier interactif** au clic sur l'horloge.
-  * **Alacritty**, **Rofi** moderne avec icônes, **Thunar** en mode sombre (`Adwaita-dark` + `Papirus-Dark`), **Picom** (compositor léger), **Flameshot** (captures d'écran), **Parcellite** (presse-papiers) et **i3lock**.
-* **Panneau de post-configuration (`awesome-tune`)** : Outil TUI accessible à tout moment pour changer de DPI, télécharger et appliquer 8 **Nerd Fonts** depuis GitHub, changer de fond d'écran ou mettre à jour le dépôt.
+* **Installation interactive avec jauge temps réel (`whiptail`)** : Suivi visuel en direct (`0 %` → `100 %`) de chaque étape et des paquets APT en cours d'installation.
+* **Modes d'exécution multiples** :
+  * **One-Liner** depuis une Debian Netinst vierge.
+  * **Exécution locale** après `git clone`.
+  * **Mode silencieux (`--auto`)** pour le provisionnement automatisé sans interaction.
+  * **Mode simulation (`--dry-run`)** pour tester les menus et la détection matérielle sans modifier le système.
+  * **Mode mise à jour (`--update`)** pour déployer uniquement les derniers scripts et configurations.
+* **Résilience & Compatibilité Debian 12 / 13 (Trixie)** :
+  * Repli automatique (*fallback*) sur les dépôts natifs Debian (`chromium`, `firefox-esr`) si le téléchargement de Google Chrome ou Brave échoue.
+  * Détection automatique des paquets selon la version de Debian (`lxpolkit` / `lxqt-policykit`, `parcellite` / `xfce4-clipman`, `fastfetch` / `neofetch`).
+  * Nettoyage automatique du cache APT (`apt-get clean`) en fin d'installation pour minimiser la taille des snapshots de VM.
+* **Détection matérielle intelligente** :
+  * Hyperviseur (`systemd-detect-virt`) : installe `open-vm-tools-desktop` (VMware), `virtualbox-guest-x11` (VirtualBox) ou `spice-vdagent` (KVM/Proxmox) et désactive la mise en veille X11 (`xset s off -dpms`).
+  * PC portable (`/sys/class/power_supply/BAT*`) : affiche automatiquement un widget **Batterie** dans la barre supérieure et installe `brightnessctl` pour les touches de luminosité.
+* **Cohérence visuelle totale (LightDM → AwesomeWM → Terminal)** :
+  * Écran de connexion **LightDM** habillé aux couleurs sombres et fond spatial du bureau.
+  * **AwesomeWM** sobre sans barres de titre, bordures actives, espacement `4px`, moniteur **CPU/RAM** en temps réel, **calendrier interactif** et **Scratchpad** terminal (`Win + ²`).
+  * **Alacritty** avec prompt **Starship**, **Rofi** moderne avec icônes, **Thunar** sombre (`Adwaita-dark` + `Papirus-Dark`), **Picom**, **Flameshot** et **i3lock**.
+* **Panneau de contrôle complet (`awesome-tune` v2.0)** :
+  * **Sélecteur de thèmes** (*SpaceSlate*, *Catppuccin Mocha*, *Nord*, *Dracula*, *Tokyo Night*, *Gruvbox Dark*) appliqué simultanément à AwesomeWM, Alacritty et Rofi.
+  * **Gestionnaire de 8 Nerd Fonts** (téléchargement à la volée depuis GitHub Releases).
+  * **Mise à l'échelle DPI**, **fonds d'écran**, **assignation automatique des bureaux**, **gestionnaire d'autostart** et **export/import de profil**.
+
+---
+
+## 📁 Arborescence du projet
+
+```text
+debian-awesome-setup/
+├── install.sh                       # Installeur résilient (One-liner, Local, --auto, --dry-run, --update)
+├── README.md                        # Documentation principale
+├── GUIDE_UTILISATION.md             # Guide détaillé de déploiement et d'usage quotidien
+├── bin/
+│   ├── awesome-tune                 # Panneau de post-configuration TUI v2.0
+│   ├── awesome-powermenu            # Menu d'alimentation Rofi (Win + X)
+│   ├── awesome-display              # Sélecteur multi-moniteur xrandr + Rofi (Win + P)
+│   └── awesome-cheatsheet           # Aide-mémoire des raccourcis clavier (Win + F1)
+└── configs/
+    ├── awesome/
+    │   ├── rc.lua                   # Configuration AwesomeWM (Scratchpad, règles, widgets)
+    │   ├── theme.lua                # Thème sombre dynamique et notifications
+    │   └── autostart.sh             # Services lancés au démarrage (pilotable via awesome-tune)
+    ├── alacritty/
+    │   └── alacritty.toml           # Configuration terminal sombre
+    ├── rofi/
+    │   └── config.rasi              # Thème Rofi moderne avec icônes
+    ├── picom/
+    │   └── picom.conf               # Compositor optimisé VM & Desktop
+    ├── starship/
+    │   └── starship.toml            # Configuration du prompt shell Starship
+    └── wallpapers/
+        └── space-default.png        # Fond d'écran spatial haute définition embarqué
+```
 
 ---
 
@@ -31,14 +76,16 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/valentinprades/debian-aw
 sudo apt update && sudo apt install -y git
 git clone https://github.com/valentinprades/debian-awesome-setup.git
 cd debian-awesome-setup
-chmod +x install.sh
+chmod +x install.sh bin/*
 ./install.sh
 ```
 
-### Méthode 3 : Déploiement 100 % automatique sans interaction
+### Options en ligne de commande
 
 ```bash
-sudo ./install.sh --auto
+sudo ./install.sh --auto      # Déploiement silencieux avec les réglages recommandés
+sudo ./install.sh --dry-run   # Simulation complète sans modifier le système
+sudo ./install.sh --update    # Met à jour uniquement les scripts bin/ et configs/
 ```
 
 ---
@@ -47,10 +94,12 @@ sudo ./install.sh --auto
 
 | Raccourci | Action |
 | :--- | :--- |
-| **`Win + Entrée`** | Ouvrir le terminal (**Alacritty**) |
+| **`Win + Entrée`** | Ouvrir un terminal (**Alacritty**) |
+| **`Win + ²`** | Afficher / Masquer le terminal flottant rapide (**Scratchpad**) |
 | **`Win + R`** | Ouvrir le lanceur d'applications (**Rofi**) |
 | **`Win + E`** | Ouvrir l'explorateur de fichiers (**Thunar**) |
 | **`Win + B`** | Ouvrir le navigateur Web par défaut |
+| **`Win + P`** | Ouvrir le sélecteur d'écrans (**Multi-moniteur**) |
 | **`Win + X`** | Menu d'alimentation (**Verrouiller / Déconnexion / Redémarrer / Éteindre**) |
 | **`Win + Shift + L`** | Verrouiller immédiatement l'écran (`i3lock`) |
 | **`Impr. Écran`** | Capture d'écran interactive (**Flameshot**) |
@@ -58,6 +107,7 @@ sudo ./install.sh --auto
 | **`Win + S`** | Afficher tous les raccourcis natifs AwesomeWM |
 | **`Win + 1..9`** | Changer de bureau virtuel (1 à 9) |
 | **`Win + Shift + 1..9`** | Déplacer la fenêtre active vers le bureau 1 à 9 |
+| **`Win + Ctrl + J / K`** | Basculer le focus entre plusieurs écrans |
 | **`Win + Shift + C`** | Fermer la fenêtre active |
 | **`Win + F`** | Basculer en mode plein écran |
 | **`Win + Espace`** | Changer la disposition (*Tiling*, *Floating*, *Max*) |
@@ -69,9 +119,12 @@ sudo ./install.sh --auto
 
 ## 🛠️ Post-configuration (`awesome-tune`)
 
-Lancez **`awesome-tune`** dans un terminal (ou via **`Win + R`** → *Réglages AwesomeWM*) pour modifier à chaud :
-* **Polices Nerd Fonts** (téléchargement automatique depuis GitHub Releases et application globale).
-* **Mise à l'échelle DPI** (`96`, `115`, `135`, `160`).
-* **Fonds d'écran** depuis `~/Images/`.
-* **Ergonomie** : espacement entre fenêtres (`0px`, `4px`, `10px`), barres de titre, transparence Alacritty, thème clair/sombre GTK et disposition clavier (`fr`, `ch`, `us`).
-* **Maintenance** : sauvegarde de `~/.config/awesome`, restauration d'origine et mise à jour `git pull`.
+Lancez **`awesome-tune`** depuis un terminal ou via **`Win + R`** → *Réglages AwesomeWM* pour accéder aux 7 menus de personnalisation :
+
+1. **Thèmes & Palettes de couleurs** : *SpaceSlate*, *Catppuccin Mocha*, *Nord*, *Dracula*, *Tokyo Night*, *Gruvbox Dark*.
+2. **Polices Nerd Fonts** : *JetBrainsMono*, *FiraCode*, *Hack*, *Meslo*, *CascadiaCode*, *SourceCodePro*, *UbuntuMono*, *Iosevka* (téléchargement automatique depuis GitHub Releases).
+3. **Mise à l'échelle / DPI** : `96`, `115`, `135` ou `160` DPI appliqué instantanément.
+4. **Fond d'écran** : Sélection parmi les images de `~/Images/` et du dépôt.
+5. **Apparence & Ergonomie** : Gaps (`0px`/`4px`/`10px`), barres de titre, assignation automatique des bureaux (Navigateur → `2`, Thunar → `3`), opacité terminal, mode sombre/clair GTK et disposition clavier (`fr`, `ch`, `us`).
+6. **Services au démarrage (`autostart.sh`)** : Activation/désactivation de Picom, `nm-applet`, `volumeicon` et du presse-papiers.
+7. **Maintenance & Profils** : Sauvegarde de `~/.config/awesome`, export/import de profil (`~/.config/awesome-tune-profile.conf`), restauration d'origine et mise à jour `git pull`.
