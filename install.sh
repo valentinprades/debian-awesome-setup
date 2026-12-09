@@ -2,13 +2,14 @@
 # ==============================================================================
 # Script d'installation automatisé et résilient d'AwesomeWM sur Debian 12/13
 # Supporte : exécution locale (git clone), one-liner (bash -c "$(curl ...)"),
-#            et mode silencieux (--auto).
+#            et mode silencieux (--auto), avec jauge de progression temps réel.
 # ==============================================================================
 
 set -u
 
 REPO_URL="https://github.com/valentinprades/debian-awesome-setup.git"
 LOG_FILE="/var/log/awesome-install.log"
+STATUS_FILE="/tmp/awesome-install-status"
 AUTO_MODE=false
 
 for arg in "$@"; do
@@ -35,10 +36,10 @@ if [ -z "$TARGET_USER" ]; then
 fi
 
 TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
-touch "$LOG_FILE" && chmod 644 "$LOG_FILE"
+: > "$LOG_FILE" && chmod 644 "$LOG_FILE"
 
 log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE" >/dev/null
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"
 }
 
 log "=== Démarrage de l'installation pour l'utilisateur : $TARGET_USER ($TARGET_HOME) ==="
@@ -65,29 +66,98 @@ if [ ! -d "$SCRIPT_DIR/configs" ]; then
     SCRIPT_DIR="/tmp/debian-awesome-setup"
 fi
 
-# Fonction d'installation résiliente d'un paquet APT
+# Gestion de la barre de progression temps réel (whiptail --gauge)
+GAUGE_PID=""
+CURRENT_PCT=0
+CURRENT_STEP="Initialisation..."
+
+set_progress() {
+    CURRENT_PCT="$1"
+    CURRENT_STEP="$2"
+    echo "${CURRENT_PCT}|${CURRENT_STEP}" > "$STATUS_FILE"
+    log ">>> [${CURRENT_PCT}%] ${CURRENT_STEP}"
+    if [ "$AUTO_MODE" == true ]; then
+        echo ">>> [${CURRENT_PCT}%] ${CURRENT_STEP}"
+    fi
+}
+
+start_gauge() {
+    [ "$AUTO_MODE" == true ] && return
+    clear
+    echo "0|Démarrage de l'installation..." > "$STATUS_FILE"
+    (
+        while [ -f "$STATUS_FILE" ]; do
+            IFS='|' read -r pct step < "$STATUS_FILE" 2>/dev/null || true
+            pct="${pct:-0}"
+            step="${step:-Installation en cours...}"
+            last_detail=$(grep -E '^(Réception de|Dépaquetage de|Paramétrage de|Traitement des)' "$LOG_FILE" 2>/dev/null | tail -n 1 | cut -c 1-68)
+            echo "XXX"
+            echo "$pct"
+            echo "$step"
+            if [ -n "$last_detail" ]; then
+                echo ""
+                echo "Activité : $last_detail"
+            fi
+            echo "XXX"
+            sleep 0.5
+        done
+    ) | whiptail --title "Installation d'AwesomeWM sur Debian" --gauge "Préparation de l'environnement..." 10 76 0 </dev/tty &
+    GAUGE_PID=$!
+}
+
+stop_gauge() {
+    rm -f "$STATUS_FILE"
+    if [ -n "$GAUGE_PID" ] && kill -0 "$GAUGE_PID" 2>/dev/null; then
+        kill "$GAUGE_PID" 2>/dev/null || true
+        wait "$GAUGE_PID" 2>/dev/null || true
+    fi
+    GAUGE_PID=""
+}
+
+trap stop_gauge EXIT
+
+# Fonction d'installation résiliente d'un paquet APT (avec pause propre de la jauge en cas d'erreur)
 safe_apt_install() {
     local desc="$1"
     shift
     local pkgs=("$@")
     log "Installation APT ($desc) : ${pkgs[*]}"
     while true; do
-        if apt-get install -y -qq "${pkgs[@]}" >>"$LOG_FILE" 2>&1; then
+        if apt-get install -y "${pkgs[@]}" >>"$LOG_FILE" 2>&1; then
             return 0
         else
             log "[ATTENTION] Échec APT pour : ${pkgs[*]}"
             if [ "$AUTO_MODE" == true ]; then
                 return 1
             fi
+            stop_gauge
             if whiptail --title "Erreur d'installation" \
                 --yesno "L'installation de '$desc' (${pkgs[*]}) a échoué.\nVoulez-vous RÉESSAYER ? (Non = Ignorer et continuer)" 10 65 </dev/tty; then
-                apt-get update -qq >>"$LOG_FILE" 2>&1
+                start_gauge
+                set_progress "$CURRENT_PCT" "$CURRENT_STEP"
+                apt-get update >>"$LOG_FILE" 2>&1
             else
                 log "Étape ignorée par l'utilisateur : $desc"
+                start_gauge
+                set_progress "$CURRENT_PCT" "$CURRENT_STEP"
                 return 1
             fi
         fi
     done
+}
+
+# Installation d'un paquet optionnel avec alternatives (compatibilité Debian 12 & 13)
+install_first_available() {
+    local desc="$1"
+    shift
+    for pkg in "$@"; do
+        if apt-cache show "$pkg" >/dev/null 2>&1; then
+            log "Sélection du paquet disponible pour $desc : $pkg"
+            apt-get install -y "$pkg" >>"$LOG_FILE" 2>&1 && return 0
+        fi
+    done
+    log "[ATTENTION] Aucun paquet disponible trouvé pour $desc parmi : $*"
+    return 1
 }
 
 # 4. Détection automatique de l'hyperviseur
@@ -120,7 +190,7 @@ else
         --checklist "Sélectionnez les modules à installer (Espace = cocher/décocher) :" 19 78 7 \
         "VM_TOOLS"          "$VM_LABEL" "$VM_DEFAULT" \
         "AUDIO_NET"         "Son (PipeWire + icône) & Réseau (NetworkManager + applet)" ON \
-        "DESKTOP_UTILS"     "Thunar, Flameshot (captures), Parcellite (presse-papiers), i3lock" ON \
+        "DESKTOP_UTILS"     "Thunar, Flameshot (captures), Presse-papiers, PolicyKit, i3lock" ON \
         "VISUAL_ERGONOMICS" "Picom (compositor), Thème sombre GTK, Rofi moderne, Fastfetch" ON \
         "ADMIN_TOOLS"       "Boîte à outils Admin (btop, nmap, tcpdump, dnsutils, p7zip, zathura)" ON \
         "APP_STORE"         "Boutique graphique GNOME Software + support Flatpak/Flathub" OFF \
@@ -155,8 +225,11 @@ else
     whiptail --title "Récapitulatif avant installation" --yesno "$SUMMARY" 16 74 </dev/tty || exit 0
 fi
 
+# Démarrage de la jauge de progression visuelle
+start_gauge
+
 # 6. Configuration système de base (Clavier FR + Sudo)
-echo ">>> [1/7] Configuration du clavier français (AZERTY) et des privilèges..."
+set_progress 5 "[1/7] Configuration du clavier français (AZERTY) et des privilèges..."
 localectl set-keymap fr >>"$LOG_FILE" 2>&1 || true
 localectl set-x11-keymap fr >>"$LOG_FILE" 2>&1 || true
 safe_apt_install "Sudo et dossiers XDG" sudo xdg-user-dirs
@@ -164,19 +237,18 @@ usermod -aG sudo "$TARGET_USER" >>"$LOG_FILE" 2>&1 || true
 su - "$TARGET_USER" -c "xdg-user-dirs-update" >>"$LOG_FILE" 2>&1 || true
 
 # 7. Installation du socle AwesomeWM + Xorg + LightDM
-echo ">>> [2/7] Installation de Xorg, AwesomeWM, LightDM, Alacritty et Rofi..."
+set_progress 15 "[2/7] Installation de Xorg, AwesomeWM, LightDM, Alacritty et Rofi..."
 safe_apt_install "Socle graphique AwesomeWM" \
     xorg awesome awesome-extra lightdm lightdm-gtk-greeter \
     rofi alacritty feh xclip numlockx unzip xz-utils fontconfig
 
-# Activation du pavé numérique dans LightDM
 if [ -f /etc/lightdm/lightdm.conf ]; then
     sed -i 's|^#greeter-setup-script=.*|greeter-setup-script=/usr/bin/numlockx on|' /etc/lightdm/lightdm.conf
 fi
 
 # 8. Outils invité VMware / VirtualBox / KVM
+set_progress 35 "[3/7] Vérification et installation des outils d'intégration VM ($VIRT_TYPE)..."
 if [[ "$MODULES" == *"VM_TOOLS"* ]]; then
-    echo ">>> [3/7] Installation des pilotes et outils d'intégration VM ($VIRT_TYPE)..."
     case "$VIRT_TYPE" in
         vmware)
             safe_apt_install "Outils VMware" open-vm-tools open-vm-tools-desktop xserver-xorg-video-vmware
@@ -191,7 +263,7 @@ if [[ "$MODULES" == *"VM_TOOLS"* ]]; then
 fi
 
 # 9. Modules fonctionnels (Son, Réseau, Utilitaires, Ergonomie, Admin, AppStore)
-echo ">>> [4/7] Installation des modules sélectionnés..."
+set_progress 48 "[4/7] Installation des modules bureau, audio, réseau et outils..."
 
 if [[ "$MODULES" == *"AUDIO_NET"* ]]; then
     safe_apt_install "Audio PipeWire & Applet Volume" pipewire-audio pavucontrol volumeicon-alsa alsa-utils
@@ -199,19 +271,18 @@ if [[ "$MODULES" == *"AUDIO_NET"* ]]; then
 fi
 
 if [[ "$MODULES" == *"DESKTOP_UTILS"* ]]; then
-    safe_apt_install "Utilitaires Bureau (Thunar, Flameshot, Parcellite)" \
-        thunar thunar-archive-plugin gvfs gvfs-backends file-roller \
-        flameshot parcellite lxpolkit i3lock
+    safe_apt_install "Explorateur Thunar & Archives" \
+        thunar thunar-archive-plugin gvfs gvfs-backends file-roller
+    safe_apt_install "Captures d'écran & Verrouillage" \
+        flameshot i3lock
+    install_first_available "Agent PolicyKit" lxpolkit lxqt-policykit mate-polkit
+    install_first_available "Gestionnaire de presse-papiers" parcellite xfce4-clipman copyq
 fi
 
 if [[ "$MODULES" == *"VISUAL_ERGONOMICS"* ]]; then
-    safe_apt_install "Compositor Picom, Thèmes sombres & Fastfetch" \
+    safe_apt_install "Compositor Picom, Thèmes sombres & Polices" \
         picom papirus-icon-theme gnome-themes-extra fonts-jetbrains-mono fonts-font-awesome
-    if apt-cache show fastfetch >/dev/null 2>&1; then
-        safe_apt_install "Fastfetch" fastfetch
-    else
-        safe_apt_install "Neofetch" neofetch
-    fi
+    install_first_available "Outil d'information système" fastfetch neofetch
 fi
 
 if [[ "$MODULES" == *"ADMIN_TOOLS"* ]]; then
@@ -226,14 +297,14 @@ if [[ "$MODULES" == *"APP_STORE"* ]]; then
 fi
 
 # 10. Installation résiliente des navigateurs Web avec mécanisme de repli
-echo ">>> [5/7] Installation du ou des navigateurs Web..."
+set_progress 72 "[5/7] Installation du ou des navigateurs Web sélectionnés..."
 
 install_chrome_resilient() {
     local url="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
     local deb="/tmp/google-chrome-stable.deb"
     log "Vérification du lien Google Chrome : $url"
     if curl -fsSLI "$url" >/dev/null 2>&1 && curl -fsSL "$url" -o "$deb" >>"$LOG_FILE" 2>&1; then
-        if apt-get install -y -qq "$deb" >>"$LOG_FILE" 2>&1; then
+        if apt-get install -y "$deb" >>"$LOG_FILE" 2>&1; then
             rm -f "$deb"
             return 0
         fi
@@ -241,9 +312,14 @@ install_chrome_resilient() {
     rm -f "$deb"
     log "[ATTENTION] Échec de l'installation de Google Chrome."
     if [ "$AUTO_MODE" == false ]; then
+        stop_gauge
         if whiptail --title "Lien Google Chrome indisponible" \
             --yesno "Le téléchargement ou l'installation de Google Chrome a échoué.\nVoulez-vous installer Chromium (dépôt Debian) à la place ?" 10 68 </dev/tty; then
+            start_gauge
+            set_progress 75 "[5/7] Installation de Chromium (repli)..."
             safe_apt_install "Chromium (Repli)" chromium
+        else
+            start_gauge
         fi
     fi
 }
@@ -254,16 +330,21 @@ install_brave_resilient() {
     log "Vérification du dépôt Brave : $key_url"
     if curl -fsSL "$key_url" -o "$keyring" >>"$LOG_FILE" 2>&1; then
         echo "deb [signed-by=${keyring}] https://brave-browser-apt-release.s3.brave.com/ stable main" > /etc/apt/sources.list.d/brave-browser-release.list
-        if apt-get update -qq >>"$LOG_FILE" 2>&1 && apt-get install -y -qq brave-browser >>"$LOG_FILE" 2>&1; then
+        if apt-get update >>"$LOG_FILE" 2>&1 && apt-get install -y brave-browser >>"$LOG_FILE" 2>&1; then
             return 0
         fi
     fi
     rm -f /etc/apt/sources.list.d/brave-browser-release.list "$keyring"
     log "[ATTENTION] Échec de l'installation de Brave."
     if [ "$AUTO_MODE" == false ]; then
+        stop_gauge
         if whiptail --title "Dépôt Brave indisponible" \
             --yesno "L'installation de Brave Browser a échoué.\nVoulez-vous installer Firefox ESR (dépôt Debian) à la place ?" 10 68 </dev/tty; then
+            start_gauge
+            set_progress 75 "[5/7] Installation de Firefox ESR (repli)..."
             safe_apt_install "Firefox ESR (Repli)" firefox-esr
+        else
+            start_gauge
         fi
     fi
 }
@@ -274,7 +355,7 @@ install_brave_resilient() {
 [[ "$BROWSERS" == *"BRAVE"* ]]    && install_brave_resilient
 
 # 11. Installation de la Nerd Font sélectionnée et déploiement des dotfiles
-echo ">>> [6/7] Déploiement des configurations, polices et scripts utilisateur..."
+set_progress 85 "[6/7] Déploiement des configurations, police ($FONT_CHOICE) et scripts..."
 
 FONTS_DEST="$TARGET_HOME/.local/share/fonts/$FONT_CHOICE"
 mkdir -p "$FONTS_DEST"
@@ -297,17 +378,14 @@ else
     FONT_FAMILY="JetBrains Mono"
 fi
 
-# Sauvegarde si une configuration AwesomeWM existe déjà
 if [ -d "$TARGET_HOME/.config/awesome" ]; then
     cp -r "$TARGET_HOME/.config/awesome" "$TARGET_HOME/.config/awesome.backup-$(date +%Y%m%d-%H%M%S)"
 fi
 
-# Copie du dépôt dans ~/.local/share/debian-awesome-setup pour awesome-tune
 LOCAL_REPO="$TARGET_HOME/.local/share/debian-awesome-setup"
 mkdir -p "$LOCAL_REPO"
 cp -rf "$SCRIPT_DIR/"* "$LOCAL_REPO/"
 
-# Déploiement des configurations
 mkdir -p "$TARGET_HOME/.config/awesome" \
          "$TARGET_HOME/.config/alacritty" \
          "$TARGET_HOME/.config/rofi" \
@@ -324,24 +402,19 @@ cp -f "$SCRIPT_DIR/configs/rofi/config.rasi" "$TARGET_HOME/.config/rofi/config.r
 cp -f "$SCRIPT_DIR/configs/picom/picom.conf" "$TARGET_HOME/.config/picom/picom.conf"
 cp -f "$SCRIPT_DIR/configs/wallpapers/space-default.png" "$TARGET_HOME/Images/space-default.png"
 
-# Application de la police choisie dans les configs
 sed -i "s|^theme.font.*|theme.font          = \"${FONT_FAMILY} 10\"|" "$TARGET_HOME/.config/awesome/theme.lua"
 sed -i "s|family = \".*\"|family = \"${FONT_FAMILY}\"|g" "$TARGET_HOME/.config/alacritty/alacritty.toml"
 sed -i "s|font: \".*\";|font: \"${FONT_FAMILY} 11\";|" "$TARGET_HOME/.config/rofi/config.rasi"
 
-# Application du DPI et fond d'écran par défaut
 echo "Xft.dpi: $DPI_CHOICE" > "$TARGET_HOME/.Xresources"
 printf "#!/bin/sh\nfeh --no-fehbg --bg-fill '%s/Images/space-default.png'\n" "$TARGET_HOME" > "$TARGET_HOME/.fehbg"
 chmod +x "$TARGET_HOME/.fehbg"
 
-# Thème sombre GTK3 global
 printf "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=Papirus-Dark\ngtk-application-prefer-dark-theme=1\n" > "$TARGET_HOME/.config/gtk-3.0/settings.ini"
 
-# Installation des binaires utilisateur
 cp -f "$SCRIPT_DIR/bin/"* "$TARGET_HOME/.local/bin/"
 chmod +x "$TARGET_HOME/.local/bin/"*
 
-# Raccourci .desktop pour lancer awesome-tune depuis Rofi (Win + R)
 cat << EOF > "$TARGET_HOME/.local/share/applications/awesome-tune.desktop"
 [Desktop Entry]
 Name=Réglages AwesomeWM (awesome-tune)
@@ -353,7 +426,6 @@ Type=Application
 Categories=Settings;System;
 EOF
 
-# Ajout de ~/.local/bin au PATH et démarrage de fastfetch/neofetch dans .bashrc
 if ! grep -q 'HOME/.local/bin' "$TARGET_HOME/.bashrc"; then
     cat << 'EOF' >> "$TARGET_HOME/.bashrc"
 
@@ -369,11 +441,10 @@ fi
 EOF
 fi
 
-# Correction des propriétaires des fichiers utilisateur
 chown -R "$TARGET_USER:$TARGET_USER" "$TARGET_HOME"
 
 # 12. Optimisation GRUB et bascule propre vers NetworkManager
-echo ">>> [7/7] Finalisation système (GRUB & NetworkManager)..."
+set_progress 95 "[7/7] Finalisation système (GRUB & NetworkManager)..."
 
 if [[ "$MODULES" == *"GRUB_FAST"* ]] && [ -f /etc/default/grub ]; then
     sed -i 's|^GRUB_TIMEOUT=.*|GRUB_TIMEOUT=2|' /etc/default/grub
@@ -393,6 +464,9 @@ if [[ "$MODULES" == *"AUDIO_NET"* ]] && [ -f /etc/network/interfaces ]; then
 fi
 
 systemctl enable lightdm >>"$LOG_FILE" 2>&1 || true
+set_progress 100 "Installation terminée !"
+sleep 0.8
+stop_gauge
 log "=== Installation terminée avec succès ==="
 
 # 13. Écran final et proposition de redémarrage

@@ -359,6 +359,7 @@ awful.rules.rules = {
         class = {
           "Pavucontrol",
           "Lxpolkit",
+          "lxqt-policykit",
           "awesome-tune",
           "awesome-cheatsheet",
           "Gnome-calculator",
@@ -413,10 +414,12 @@ local autostart_cmds = {
     "~/.fehbg",
     "numlockx on",
     "picom -b --config ~/.config/picom/picom.conf",
-    "lxpolkit",
     "nm-applet",
     "volumeicon",
-    "parcellite",
+    -- Agent PolicyKit (compatibilité Debian 12 & Debian 13 Trixie)
+    "if command -v lxpolkit >/dev/null; then lxpolkit; elif command -v lxqt-policykit >/dev/null; then lxqt-policykit; elif [ -x /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 ]; then /usr/lib/mate-polkit/polkit-mate-authentication-agent-1; fi",
+    -- Gestionnaire de presse-papiers (compatibilité Debian 12 & Debian 13 Trixie)
+    "if command -v parcellite >/dev/null; then parcellite; elif command -v xfce4-clipman >/dev/null; then xfce4-clipman; elif command -v copyq >/dev/null; then copyq; fi",
     -- Agents invités (lancés uniquement s'ils sont installés)
     "command -v vmware-user-suid-wrapper >/dev/null && vmware-user-suid-wrapper",
     "command -v VBoxClient-all >/dev/null && VBoxClient-all",
