@@ -7,7 +7,7 @@ chosen="$(echo -e "$options" | rofi -dmenu -i -p "Session" -theme-str 'window {w
 
 case "$chosen" in
     *"Verrouiller"*)
-        i3lock -c 141821
+        awesome-lock
         ;;
     *"Déconnexion"*)
         awesome-client 'awesome.quit()'

@@ -4,9 +4,10 @@
 mapfile -t OUTPUTS < <(xrandr --query | awk '/ connected/{print $1}')
 
 if [ ${#OUTPUTS[@]} -le 1 ]; then
-    choice=$(echo -e "🔄 Ajuster la résolution automatiquement (xrandr --auto)\n🖥️ Ouvrir l'éditeur graphique (ARandR)" |         rofi -dmenu -i -p "Écrans (${OUTPUTS[0]:-Principal})" -theme-str 'window {width: 520px;} listview {lines: 3;}')
+    choice=$(echo -e "🔄 Ajuster la résolution automatiquement (xrandr --auto)\n🖥️ Ouvrir l'éditeur graphique (ARandR)" | \
+        rofi -dmenu -i -p "Écrans (${OUTPUTS[0]:-Principal})" -theme-str 'window {width: 520px;} listview {lines: 3;}')
     case "$choice" in
-        *"Ajuster"*) xrandr --auto && ~/.fehbg ;;
+        *"Ajuster"*) xrandr --auto && [ -x ~/.fehbg ] && ~/.fehbg ;;
         *"ARandR"*)  arandr & ;;
     esac
     exit 0

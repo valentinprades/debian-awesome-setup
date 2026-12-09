@@ -1,4 +1,4 @@
--- Configuration AwesomeWM v2.0 - debian-awesome-setup
+-- Configuration AwesomeWM v2.1 - debian-awesome-setup
 pcall(require, "luarocks.loader")
 
 local gears = require("gears")
@@ -116,7 +116,7 @@ local month_calendar = awful.widget.calendar_popup.month({
 })
 month_calendar:attach(mytextclock, "tr")
 
--- 2. Indicateur léger CPU & RAM
+-- 2. Indicateur léger CPU & RAM (100% POSIX /bin/sh compatible dash)
 local sysmon_widget = wibox.widget {
     markup = "<span color='#94a3b8'> CPU --% | RAM --% </span>",
     align  = "center",
@@ -124,27 +124,35 @@ local sysmon_widget = wibox.widget {
     widget = wibox.widget.textbox
 }
 
+local sysmon_cmd = [[
+{ grep '^cpu ' /proc/stat; sleep 0.2; grep '^cpu ' /proc/stat; } | awk '
+NR==1 { u1=$2+$4; t1=$2+$4+$5 }
+NR==2 {
+    dt=($2+$4+$5)-t1;
+    if (dt>0) printf "%.0f", (($2+$4)-u1)*100/dt; else printf "0"
+}'
+printf " "
+free | awk '/Mem:/ { if ($2>0) printf "%.0f", $3/$2 * 100; else printf "0" }'
+]]
+
 gears.timer {
     timeout   = 5,
     call_now  = true,
     autostart = true,
     callback  = function()
-        awful.spawn.easy_async_with_shell(
-            "awk '/^cpu /{u=$2+$4; t=$2+$4+$5; if (NR==1){u1=u; t1=t;} else printf \"%.0f\", ($2+$4-u1)*100/($2+$4+$5-t1)}' <(grep '^cpu ' /proc/stat; sleep 0.2; grep '^cpu ' /proc/stat); echo -n ' '; free | awk '/Mem:/ {printf \"%.0f\", $3/$2 * 100}'",
-            function(stdout)
-                local cpu, ram = stdout:match("(%d+)%s+(%d+)")
-                if cpu and ram then
-                    sysmon_widget.markup = string.format(
-                        "<span color='#7dd3fc'> CPU %s%%</span> <span color='#475569'>|</span> <span color='#a7f3d0'>RAM %s%% </span>",
-                        cpu, ram
-                    )
-                end
+        awful.spawn.easy_async_with_shell(sysmon_cmd, function(stdout)
+            local cpu, ram = stdout:match("(%d+)%s+(%d+)")
+            if cpu and ram then
+                sysmon_widget.markup = string.format(
+                    "<span color='#7dd3fc'> CPU %s%%</span> <span color='#475569'>|</span> <span color='#a7f3d0'>RAM %s%% </span>",
+                    cpu, ram
+                )
             end
-        )
+        end)
     end
 }
 
--- 3. Indicateur Batterie (affiché uniquement si un portable / batterie est détecté)
+-- 3. Indicateur Batterie (100% POSIX /bin/sh, affiché uniquement si batterie présente)
 local bat_widget = wibox.widget {
     markup = "",
     align  = "center",
@@ -152,24 +160,30 @@ local bat_widget = wibox.widget {
     widget = wibox.widget.textbox
 }
 
+local bat_cmd = [[
+for b in /sys/class/power_supply/BAT*; do
+    if [ -f "$b/capacity" ] && [ -f "$b/status" ]; then
+        printf "%s %s" "$(cat "$b/capacity")" "$(cat "$b/status")"
+        break
+    fi
+done
+]]
+
 gears.timer {
     timeout   = 30,
     call_now  = true,
     autostart = true,
     callback  = function()
-        awful.spawn.easy_async_with_shell(
-            "for b in /sys/class/power_supply/BAT*; do [ -f "$b/capacity" ] && echo "$(cat $b/capacity) $(cat $b/status)" && break; done",
-            function(stdout)
-                local cap, status = stdout:match("(%d+)%s+(%a+)")
-                if cap then
-                    local icon = (status == "Charging") and "⚡" or "🔋"
-                    local color = (tonumber(cap) <= 20 and status ~= "Charging") and "#f87171" or "#fde047"
-                    bat_widget.markup = string.format("<span color='%s'>%s %s%% </span><span color='#475569'>|</span>", color, icon, cap)
-                else
-                    bat_widget.markup = ""
-                end
+        awful.spawn.easy_async_with_shell(bat_cmd, function(stdout)
+            local cap, status = stdout:match("(%d+)%s+(%a+)")
+            if cap then
+                local icon = (status == "Charging") and "⚡" or "🔋"
+                local color = (tonumber(cap) <= 20 and status ~= "Charging") and "#f87171" or "#fde047"
+                bat_widget.markup = string.format("<span color='%s'>%s %s%% </span><span color='#475569'>|</span>", color, icon, cap)
+            else
+                bat_widget.markup = ""
             end
-        )
+        end)
     end
 }
 
@@ -318,8 +332,8 @@ globalkeys = gears.table.join(
     -- Session, Verrouillage & Réglages
     awful.key({ modkey,           }, "x",      function () awful.spawn("awesome-powermenu") end,
               {description = "Menu d'alimentation (PowerMenu)", group = "Session"}),
-    awful.key({ modkey, "Shift"   }, "l",      function () awful.spawn("i3lock -c 141821") end,
-              {description = "Verrouiller l'écran", group = "Session"}),
+    awful.key({ modkey, "Shift"   }, "l",      function () awful.spawn("awesome-lock") end,
+              {description = "Verrouiller l'écran (assorti au thème)", group = "Session"}),
     awful.key({ modkey, "Control" }, "r",      awesome.restart,
               {description = "Recharger AwesomeWM", group = "Session"}),
     awful.key({ modkey, "Shift"   }, "q",      awesome.quit,
@@ -498,5 +512,5 @@ end)
 client.connect_signal("focus", function(c) c.border_color = beautiful.border_focus end)
 client.connect_signal("unfocus", function(c) c.border_color = beautiful.border_normal end)
 
--- Démarrage automatique géré par ~/.config/awesome/autostart.sh (modifiable par awesome-tune)
+-- Démarrage automatique géré par ~/.config/awesome/autostart.sh
 awful.spawn.with_shell("~/.config/awesome/autostart.sh")
